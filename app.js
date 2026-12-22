@@ -58,7 +58,7 @@ const safe = fn => async (...a) => { try { await fn(...a); } catch (e) { fail(e)
 const go = p => { location.hash = p; };
 const COLORS = [['Blue', '#2f5fd0'], ['Teal', '#0f766e'], ['Green', '#3f7a2a'], ['Orange', '#b4540a'], ['Red', '#b93434'], ['Pink', '#ad3a78'], ['Purple', '#7446b8'], ['Gray', '#5a6678']];
 const STATUS = { todo: 'To do', doing: 'In progress', done: 'Done' };
-const SLOTS = { task: 'Exercise', sol: 'My solution' };
+const SLOTS = { task: 'Exercise', sol: 'Solution' };
 const byK = (a, b) => a.k - b.k || a.created - b.created;
 const touch = matchMedia('(pointer: coarse)').matches;
 
@@ -89,6 +89,7 @@ function courseDlg(c) {
     h('h2', {}, c ? 'Edit course' : 'New course'),
     h('label', { class: 'f' }, 'Name', name), h('label', { class: 'f' }, 'Semester', sem),
     h('div', { class: 'f', style: 'margin-top:14px;font-weight:600;font-size:.9rem' }, 'Color'), colors,
+    c && h('button', { type: 'button', class: 'btn plain', style: 'margin:12px 0 0 -8px', onclick: safe(() => hwDlg(c)) }, 'Add homework without a file'),
     h('div', { class: 'end' },
       c && h('button', { type: 'button', class: 'btn danger', onclick: () => confirmDlg('Delete course?', `This deletes “${c.name}” with all its homework and files. It can’t be undone.`, 'Delete course', async () => {
         const hws = (await all('hws')).filter(x => x.courseId === c.id);
@@ -160,16 +161,18 @@ async function home() {
       mine.length > 0 && h('span', { class: 'strip', 'aria-hidden': 'true' }, mine.map(w => h('i', { class: 'sq ' + w.status }))));
   };
   draw();
-  const picker = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: safe(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await restore(f); }) });
+  const zipPick = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: safe(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await restore(f); }) });
   return [
     h('div', { class: 'top' }, h('h1', {}, 'Homework'), courses.length > 0 && h('button', { class: 'btn main', onclick: () => courseDlg() }, 'New course')),
-    courses.length ? h('input', { type: 'search', dir: 'auto', placeholder: 'Search courses, topics and notes', 'aria-label': 'Search', value: query, oninput: e => { query = e.target.value; draw(); } })
+    courses.length ? hws.length > 5 && h('input', { type: 'search', dir: 'auto', placeholder: 'Search courses, topics and notes', 'aria-label': 'Search', value: query, oninput: e => { query = e.target.value; draw(); } })
       : h('div', { class: 'empty' }, h('p', {}, 'Add your first course, then give each homework its exercise sheet and your solution.'), h('button', { class: 'btn main', onclick: () => courseDlg() }, 'New course')),
     body,
-    h('footer', {}, h('p', { class: 'small soft' }, 'Your files are stored only on this device. Save a backup now and then, or use one to move to another device.'),
-      h('div', { class: 'row', style: 'margin-top:8px' },
-        courses.length > 0 && h('button', { class: 'btn', onclick: safe(backup) }, 'Save backup'),
-        h('button', { class: 'btn', onclick: () => picker.click() }, 'Restore backup'), picker))
+    h('footer', {}, h('button', { class: 'btn plain', onclick: () => openDlg(h('h2', {}, 'Backup'),
+      h('p', { style: 'margin-top:8px' }, 'Your files are stored only on this device. Save a backup now and then, or use one to move to another device.'),
+      h('div', { class: 'lines', style: 'margin-top:12px' },
+        courses.length > 0 && h('button', { class: 'line', onclick: safe(backup) }, 'Save backup'),
+        h('button', { class: 'line', onclick: () => zipPick.click() }, 'Restore backup')),
+      h('div', { class: 'end' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Close'))) }, 'Backup'), zipPick)
   ];
 }
 
@@ -181,15 +184,16 @@ async function course(id) {
   const hws = (await all('hws')).filter(w => w.courseId === id).sort(byK);
   const has = (w, f) => f === 'all' || (f === 'open' ? w.status !== 'done' : w.review);
   const shown = hws.filter(w => has(w, filter));
+  const pick = picker(l => addHomework(c, l));
   const cells = h('div', { class: 'cells' }, shown.map(w =>
     h('button', { class: `cell ${w.status} ${w.review ? 'review' : ''}`, c: c.color, 'aria-label': `Homework ${w.k}${w.title ? ', ' + w.title : ''}, ${STATUS[w.status]}${w.review ? ', go over again' : ''}`, onclick: () => go('/h/' + w.id) },
-      h('span', { class: 'n' }, String(w.k)), w.title && h('span', { class: 't', dir: 'auto' }, w.title), h('span', { class: 's' }, STATUS[w.status]))),
-    filter === 'all' && h('button', { class: 'cell add', onclick: () => hwDlg(c) }, 'Add homework'));
+      h('span', { class: 'n' }, String(w.k)), w.title && h('span', { class: 't', dir: 'auto' }, w.title), w.status === 'doing' && h('span', { class: 's' }, STATUS.doing))),
+    filter === 'all' && h('button', { class: 'cell add', onclick: () => pick.click() }, 'Add homework'));
   return [
     h('button', { class: 'btn plain back', onclick: () => go('/') }, '‹ All courses'),
     h('div', { class: 'top' }, h('div', {}, h('h1', { dir: 'auto' }, c.name), c.semester && h('p', { class: 'soft', dir: 'auto' }, c.semester)), h('button', { class: 'btn', onclick: () => courseDlg(c) }, 'Edit')),
-    hws.length > 0 && seg({ all: 'All', open: 'Not done', review: 'Go over again' }, filter, v => { filter = v; render(); }),
-    cells,
+    (hws.length > 5 || filter !== 'all') && seg({ all: 'All', open: 'Not done', review: 'Go over again' }, filter, v => { filter = v; render(); }),
+    cells, pick,
     !shown.length && filter !== 'all' && h('p', { class: 'empty' }, filter === 'open' ? 'Everything here is done.' : 'Nothing marked to go over again.')
   ];
 }
@@ -197,58 +201,103 @@ function seg(opts, cur, fn, cls = '') {
   return h('div', { class: 'seg ' + cls, role: 'group' }, Object.entries(opts).map(([v, t]) => h('button', { 'aria-pressed': String(v === cur), onclick: () => fn(v) }, t)));
 }
 
-/* ---------- Homework: exercise beside my solution ---------- */
+/* ---------- Homework: opens straight on the file, everything else is in the menu ---------- */
 let tab = 'task', tabFor = null;
+const places = new Map(); // where each side was left, while the app is open
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function homework(id) {
   const w = await get('hws', id);
   const c = w && await get('courses', w.courseId);
   if (!c) { go('/'); return []; }
   if (tabFor !== id) { tab = 'task'; tabFor = id; }
   const files = (await all('files')).filter(f => f.hwId === id).sort((a, b) => a.order - b.order);
+  const of = s => files.filter(f => f.slot === s);
   // Re-read before saving so quick edits to different fields don't overwrite each other.
-  const save = async patch => { const cur = await get('hws', id); if (cur) await write([['hws', { ...cur, ...patch }]]); };
-  const setPressed = (g, i) => [...g.children].forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
-  const stKeys = Object.keys(STATUS);
-  const st = seg(STATUS, w.status, safe(async v => { await save({ status: v }); setPressed(st, stKeys.indexOf(v)); }));
-  const mark = h('button', { class: 'btn mark', 'aria-pressed': String(!!w.review), onclick: safe(async () => { w.review = !w.review; await save({ review: w.review }); mark.setAttribute('aria-pressed', String(w.review)); }) }, 'Go over again');
-  const panes = {};
-  for (const slot of Object.keys(SLOTS)) panes[slot] = pane(id, slot, files.filter(f => f.slot === slot));
-  const tabs = seg(SLOTS, tab, v => { tab = v; setPressed(tabs, Object.keys(SLOTS).indexOf(v)); showTab(); }, 'tabs');
-  const showTab = () => { for (const s in panes) panes[s].classList.toggle('off', s !== tab); };
-  showTab();
-  let timer, pending = null;
-  const flush = safe(async () => { clearTimeout(timer); if (pending != null) { const n = pending; pending = null; await save({ notes: n }); } });
-  const notes = h('textarea', { dir: 'auto', 'aria-label': 'Notes', placeholder: 'What was hard, what to remember', value: w.notes || '', oninput: e => { pending = e.target.value; clearTimeout(timer); timer = setTimeout(flush, 400); }, onblur: flush });
-  cleanup.push(flush);
-  return [
-    h('button', { class: 'btn plain back', onclick: () => go('/c/' + c.id) }, '‹ ', h('bdi', {}, c.name)),
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, `Homework ${w.k}`), w.title && h('p', { class: 'soft', dir: 'auto' }, w.title)), h('button', { class: 'btn', onclick: safe(() => hwDlg(c, w)) }, 'Edit')),
-    h('div', { class: 'row' }, st, mark), tabs,
-    h('div', { class: 'panes' }, panes.task, panes.sol),
-    h('div', { class: 'notes' }, h('h2', {}, 'Notes'), notes)
-  ];
+  const save = async patch => { const cur = await get('hws', id); if (cur) { Object.assign(w, patch); await write([['hws', { ...cur, ...patch }]]); } };
+  const wide = matchMedia('(min-width: 900px)').matches, sides = Object.keys(SLOTS);
+  const stages = h('div', { class: 'stages' }), opened = {};
+  const show = s => {
+    tab = s;
+    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(w, k, of(k)));
+    for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
+  };
+  const sw = seg(SLOTS, tab, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); show(s); });
+  const done = h('button', { class: 'icon check', 'aria-label': 'Done', 'aria-pressed': String(w.status === 'done'), onclick: safe(async () => {
+    await save({ status: w.status !== 'done' ? 'done' : of('sol').length ? 'doing' : 'todo' });
+    done.setAttribute('aria-pressed', String(w.status === 'done'));
+    toast(w.status === 'done' ? `Homework ${w.k} is done.` : `Homework ${w.k} is open again.`);
+  }) }, '✓');
+  const more = h('button', { class: 'icon', 'aria-label': 'More', onclick: () => moreDlg(c, w, save, opened[tab]?.current) }, '⋯');
+  const up = '#/c/' + c.id;
+  const bar = h('header', { class: 'bar' },
+    h('button', { class: 'icon', 'aria-label': 'Back', onclick: () => cameFrom === up || cameFrom === '#/' ? history.back() : go('/c/' + c.id) }, '‹'),
+    wide ? h('b', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`) : sw,
+    h('div', { class: 'icons' }, done, more));
+  // Pages can only be laid out once the screen is in place.
+  setTimeout(() => { if (stages.isConnected) show(tab); });
+  return [bar, stages];
 }
-function pane(hwId, slot, files) {
-  const onpick = safe(async e => {
+function moreDlg(c, w, save, file) {
+  let timer;
+  const notes = h('textarea', { dir: 'auto', 'aria-label': 'Notes', placeholder: 'Notes: what was hard, what to remember', value: w.notes || '', oninput: () => { clearTimeout(timer); timer = setTimeout(flush, 400); } });
+  const flush = safe(async () => { clearTimeout(timer); if (notes.value !== (w.notes || '')) await save({ notes: notes.value }); });
+  dlg.addEventListener('close', flush, { once: true });
+  const again = h('button', { class: 'line', 'aria-pressed': String(!!w.review), onclick: safe(async () => { await save({ review: !w.review }); again.setAttribute('aria-pressed', String(w.review)); }) }, 'Go over again');
+  const line = (text, fn, cls = '') => h('button', { class: 'line ' + cls, onclick: safe(async () => { await flush(); await fn(); }) }, text);
+  const pick = picker(l => { dlg.close(); return addFiles(w.id, file.slot, l); });
+  const side = file && (file.slot === 'sol' ? 'solution' : 'exercise');
+  openDlg(h('div', { class: 'top', style: 'margin-bottom:8px' }, h('h2', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`), h('button', { class: 'icon', 'aria-label': 'Close', style: 'margin:-8px -8px 0 0', onclick: () => dlg.close() }, '✕')),
+    h('div', { class: 'lines' }, again,
+      file && line(touch ? `Share ${side}` : `Download ${side}`, () => shareFile(file)),
+      file && line(`Add pages to ${side}`, () => pick.click()),
+      file && line(`Remove ${side}`, () => confirmDlg(`Remove ${side}?`, `“${file.name}” will be deleted from this homework.`, 'Remove', async () => { await write([], [['files', file.id], ['blobs', file.id]]); await render(); }), 'danger'),
+      line('Number, topic or delete', () => hwDlg(c, w))),
+    notes, pick);
+}
+// Phones offer the camera, photos and files from this one control.
+function picker(fn) {
+  return h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, hidden: true, onchange: safe(async e => {
     const list = [...e.target.files]; e.target.value = '';
-    if (list.length) await addFiles(hwId, slot, list);
+    if (list.length) await fn(list);
+  }) });
+}
+const usable = list => {
+  const ok = list.filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+  if (ok.length < list.length) toast(ok.length ? 'Some files were skipped. Only PDFs and images can be added.' : 'Choose a PDF or an image.');
+  return ok;
+};
+async function filePuts(hwId, slot, f, order) {
+  const id = uid(), buf = await f.arrayBuffer();
+  return [['files', { id, hwId, slot, name: f.name || 'Photo.jpg', type: f.type || 'application/pdf', size: buf.byteLength, order }], ['blobs', { id, buf }]];
+}
+// One homework per chosen file. The number in the name ("Exercise 3.pdf") becomes its number when it's free.
+async function addHomework(c, list) {
+  const files = usable(list);
+  if (!files.length) return;
+  const used = new Set((await all('hws')).filter(x => x.courseId === c.id).map(x => x.k));
+  const named = files.map(f => {
+    const name = f.name.replace(/\.[^.]*$/, ''), all = name.match(/\d+/g) || [];
+    const n = +(name.match(/(?:תרגיל|תרגול|גיליון|מטלה|exercise|homework|sheet|hw|ex)[\s_.-]*(\d+)/i)?.[1] ?? (all.length === 1 ? all[0] : 0));
+    return n > 0 && n < 100 ? n : null;
   });
-  const pick = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, hidden: true, onchange: onpick });
-  const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: onpick });
-  return h('section', { class: 'pane', 'data-slot': slot, 'aria-label': SLOTS[slot] },
-    h('h2', {}, SLOTS[slot]),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn' + (files.length ? '' : ' main'), onclick: () => pick.click() }, 'Add files'),
-      touch && h('button', { class: 'btn', onclick: () => cam.click() }, 'Take photo'), pick, cam),
-    files.map(fileView));
+  const nums = named.map(n => { if (n == null || used.has(n)) return null; used.add(n); return n; });
+  let last;
+  for (const [i, f] of files.entries()) {
+    let k = nums[i];
+    if (k == null) { k = Math.max(0, ...used) + 1; used.add(k); }
+    last = { id: uid(), courseId: c.id, k, title: '', status: 'todo', review: false, notes: '', created: Date.now() + i };
+    await write([['hws', last], ...await filePuts(last.id, 'task', f, Date.now())]);
+  }
+  navigator.storage?.persist?.().catch(() => {});
+  if (files.length === 1) go('/h/' + last.id); else { await render(true); toast(`${files.length} homework added.`); }
 }
 // Ctrl+V or ⌘V on a computer. There is no Paste button because iPhone gives web pages copied images but never PDFs.
 document.addEventListener('paste', safe(async e => {
   const [, kind, id] = location.hash.slice(1).split('/');
   const list = [...(e.clipboardData?.files || [])];
-  if (kind !== 'h' || dlg.open || !list.length || $('.reader')) return; // leave ordinary text for the notes
+  if (kind !== 'h' || dlg.open || !list.length) return;
   e.preventDefault();
-  await addFiles(id, document.querySelector('.pane:hover')?.dataset.slot || tab, list);
+  await addFiles(id, document.querySelector('.stage:hover')?.dataset.slot || tab, list);
 }));
 // Dropping works on computers, and on iPhone when a file is dragged over from another app.
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
@@ -257,86 +306,31 @@ addEventListener('drop', safe(async e => {
   if (!list.length) return;
   e.preventDefault();
   const [, kind, id] = location.hash.slice(1).split('/');
-  if (kind === 'h' && !dlg.open && !$('.reader')) await addFiles(id, e.target.closest?.('.pane')?.dataset.slot || tab, list);
+  if (kind === 'h' && !dlg.open) await addFiles(id, e.target.closest?.('.stage')?.dataset.slot || tab, list);
 }));
 async function addFiles(hwId, slot, list) {
-  const ok = list.filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-  if (!ok.length) return toast('Choose a PDF or an image.');
-  const base = Date.now();
-  for (const [i, f] of ok.entries()) {
-    const id = uid();
-    const type = f.type || 'application/pdf';
-    const buf = await f.arrayBuffer();
-    await write([['files', { id, hwId, slot, name: f.name || 'Photo.jpg', type, size: buf.byteLength, order: base + i }], ['blobs', { id, buf }]]);
-  }
+  const ok = usable(list), base = Date.now();
+  if (!ok.length) return;
+  for (const [i, f] of ok.entries()) await write(await filePuts(hwId, slot, f, base + i));
   if (slot === 'sol') { const w = await get('hws', hwId); if (w.status === 'todo') await write([['hws', { ...w, status: 'doing' }]]); }
   navigator.storage?.persist?.().catch(() => {});
-  if (ok.length < list.length) toast('Some files were skipped. Only PDFs and images can be added.');
-  await render(true);
-}
-const previews = new Map(); // file id -> { url, pages }, kept until the app closes
-function fileView(f) {
-  const pic = h('span', { class: 'thumb' }), meta = h('small', { class: 'soft' }, f.type.startsWith('image/') ? 'Photo' : 'PDF');
-  const box = h('div', { class: 'file' },
-    h('button', { class: 'open', onclick: () => go(`/h/${f.hwId}/read/${f.slot}/${f.id}`) }, pic, h('span', { class: 'what' }, h('b', { dir: 'auto' }, f.name), meta)),
-    h('div', { class: 'acts' },
-      h('button', { class: 'btn plain', 'aria-label': (touch ? 'Share ' : 'Download ') + f.name, onclick: safe(() => shareFile(f)) }, touch ? 'Share' : 'Download'),
-      h('button', { class: 'btn plain danger', 'aria-label': 'Remove ' + f.name, onclick: () => confirmDlg('Remove file?', `“${f.name}” will be deleted from this homework.`, 'Remove file', async () => { await write([], [['files', f.id], ['blobs', f.id]]); await render(true); }) }, 'Remove')));
-  const show = p => {
-    pic.replaceChildren(h('img', { src: p.url, alt: '' }));
-    if (!f.type.startsWith('image/')) meta.textContent = `PDF, ${p.pages} ${p.pages === 1 ? 'page' : 'pages'}`;
-  };
-  if (previews.has(f.id)) show(previews.get(f.id));
-  else whenSeen(box, async () => {
-    try {
-      const { preview } = await import('./reader/document.js');
-      const { blob, pages } = await preview(f, (await get('blobs', f.id)).buf);
-      previews.set(f.id, { url: URL.createObjectURL(blob), pages });
-      show(previews.get(f.id));
-    } catch (e) { console.warn(e); }
-  });
-  return box;
+  await render();
 }
 const shareFile = async f => deliver(new Blob([(await get('blobs', f.id)).buf], { type: f.type }), f.name);
-function whenSeen(el, fn) {
-  const o = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { o.disconnect(); fn(); } }, { rootMargin: '400px' });
-  o.observe(el); cleanup.push(() => o.disconnect());
-}
-
-/* ---------- Reader: full screen, and both sides at once on a wide screen ---------- */
-const places = new Map(); // where each side was left, while the app is open
-async function reader(id, slot, fileId) {
-  const w = await get('hws', id);
-  if (!w || !SLOTS[slot]) { go('/'); return []; }
-  const files = (await all('files')).filter(f => f.hwId === id).sort((a, b) => a.order - b.order);
-  const sides = Object.keys(SLOTS).filter(s => files.some(f => f.slot === s));
-  if (!sides.includes(slot)) { go('/h/' + id); return []; }
-  tab = slot; tabFor = id;
-  const wide = matchMedia('(min-width: 900px)').matches && sides.length > 1;
-  const stages = h('div', { class: 'stages' });
-  const opened = {};
-  const start = s => opened[s] ||= (() => {
-    const el = stage(id, s, files.filter(f => f.slot === s), s === slot ? fileId : null);
-    stages.append(el); return el;
-  })();
-  const showSide = s => {
-    tab = s; start(s);
-    for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
-  };
-  const pick = Object.fromEntries(sides.map(s => [s, SLOTS[s]]));
-  const sw = !wide && sides.length > 1 && seg(pick, slot, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); showSide(s); });
-  const bar = h('header', { class: 'bar' },
-    h('button', { class: 'btn plain', onclick: () => cameFrom === '#/h/' + id ? history.back() : go('/h/' + id) }, '‹ Back'),
-    sw || h('b', {}, `Homework ${w.k}` + (wide ? '' : ': ' + SLOTS[slot])),
-    h('button', { class: 'btn plain', onclick: safe(() => { const f = opened[tab]?.current; if (f) return shareFile(f); }) }, touch ? 'Share' : 'Download'));
-  // Pages can only be laid out once the reader is on screen.
-  queueMicrotask(() => setTimeout(() => { if (wide) { sides.forEach(start); tab = slot; } else showSide(slot); }));
-  return [bar, stages];
-}
-function stage(hwId, slot, files, fileId) {
-  const count = h('span', { class: 'count' }), key = hwId + slot;
-  const el = h('section', { class: 'stage', 'aria-label': SLOTS[slot] }, h('p', { class: 'wait' }, 'Opening…'), count);
-  el.current = files.find(f => f.id === fileId) || files[0];
+function stage(w, slot, files) {
+  const count = h('span', { class: 'count' }), key = w.id + slot;
+  const el = h('section', { class: 'stage', 'data-slot': slot, 'aria-label': SLOTS[slot] });
+  if (!files.length) {
+    const pick = picker(l => addFiles(w.id, slot, l)), cam = picker(l => addFiles(w.id, slot, l));
+    cam.setAttribute('accept', 'image/*'); cam.setAttribute('capture', 'environment');
+    el.classList.add('blank');
+    el.append(h('div', {}, h('p', {}, slot === 'sol' ? 'No solution yet' : 'No exercise yet'),
+      h('button', { class: 'btn main', onclick: () => pick.click() }, slot === 'sol' ? 'Add solution' : 'Add exercise'),
+      touch && !isIOS && h('button', { class: 'btn', onclick: () => cam.click() }, 'Take photo'), pick, cam));
+    return el;
+  }
+  el.append(h('p', { class: 'wait' }, 'Opening…'), count);
+  el.current = files[0];
   el.addEventListener('pointerdown', () => { tab = slot; });
   let book, view, closed = false;
   cleanup.push(() => { closed = true; view?.close(); view?.remove(); book?.destroy(); });
@@ -345,24 +339,21 @@ function stage(hwId, slot, files, fileId) {
     book = await openFiles(files, async f => (await get('blobs', f.id)).buf);
     if (closed) return book.destroy();
     if (book.failed.length) toast(`${book.failed[0].file.name}: ${book.failed[0].error.message}`);
-    if (!book.doc.numPages) { el.querySelector('.wait').textContent = 'This can’t be shown here. Use the button at the top to open it in another app.'; return; }
+    if (!book.doc.numPages) { el.querySelector('.wait').textContent = 'This can’t be shown here. Use ⋯ to open it in another app.'; return; }
     settings.pdfCrop = innerWidth < 700 && slot === 'task' && book.typed;
     view = document.createElement('folio-pdf');
     view.tabIndex = 0;
     el.prepend(view);
     await view.open(book, null);
     if (closed) return;
-    const first = book.starts.get(fileId), next = [...book.starts.values()].find(p => p > first) ?? Infinity;
-    const last = places.get(key);
-    const at = last && (first == null || last.page >= first && last.page < next) ? last.at : first ? `pdf:${first}:0:0:1` : null;
     view.addEventListener('relocate', ({ detail: d }) => {
-      places.set(key, { at: d.cfi, page: d.page });
-      count.textContent = `${d.page + 1} of ${book.doc.numPages}`;
+      places.set(key, d.cfi);
+      count.textContent = `Homework ${w.k} · ${d.page + 1} of ${book.doc.numPages}`;
       const on = [...book.starts].filter(([, p]) => p <= d.page).pop();
       el.current = files.find(f => f.id === on?.[0]) || el.current;
     });
     tapping(view);
-    await view.init({ lastLocation: at });
+    await view.init({ lastLocation: places.get(key) });
     el.querySelector('.wait').remove();
     if (!touch) el.append(h('div', { class: 'zoom' }, [['−', 'Zoom out', 1 / 1.4], ['+', 'Zoom in', 1.4]].map(([t, n, k]) =>
       h('button', { class: 'btn', 'aria-label': n, onclick: () => { const b = view.getBoundingClientRect(); view.zoomTo(view.zoom * k, b.left + b.width / 2, b.top + b.height / 2); } }, t))));
@@ -410,7 +401,7 @@ async function backup() {
   for (const f of files) {
     const w = hws.find(x => x.id === f.hwId), c = w && courses.find(x => x.id === w.courseId), b = await get('blobs', f.id);
     if (!c || !b) continue;
-    const dir = `${clean(c.name)}/Homework ${w.k}/${SLOTS[f.slot]}/`, nm = clean(f.name);
+    const dir = `${clean(c.name)}/Homework ${w.k}/${f.slot === 'sol' ? 'My solution' : 'Exercise'}/`, nm = clean(f.name);
     let path = dir + nm;
     for (let i = 2; used.has(path.toLowerCase()); i++) path = `${dir}${i} ${nm}`;
     used.add(path.toLowerCase()); meta.push({ ...f, path }); entries.push([path, new Uint8Array(b.buf)]);
@@ -439,33 +430,39 @@ async function restore(file) {
 }
 
 /* ---------- Routing ---------- */
-let cleanup = [], turn = 0, hwScroll = 0, cameFrom = null;
+let cleanup = [], turn = 0, cameFrom = null;
+const scrolls = new Map(); // so going back returns to the same spot in a list
+history.scrollRestoration = 'manual';
 async function render(keep = false) {
-  const me = ++turn;
-  let y = scrollY;
+  const me = ++turn, y = scrollY;
   const old = cleanup; cleanup = [];
   await Promise.all(old.map(f => f()));
-  const [, kind, id, read, slot, fileId] = location.hash.slice(1).split('/');
-  const reading = kind === 'h' && read === 'read';
-  if (reading && !document.body.classList.contains('reading')) hwScroll = y;
-  else if (!reading && kind === 'h' && document.body.classList.contains('reading')) { y = hwScroll; keep = true; }
+  const [, kind, id] = location.hash.slice(1).split('/');
   try {
-    const kids = await (reading ? reader(id, slot, fileId) : kind === 'c' ? course(id) : kind === 'h' ? homework(id) : home());
+    const kids = await (kind === 'c' ? course(id) : kind === 'h' ? homework(id) : home());
     if (me !== turn) return;
-    document.body.classList.toggle('reading', reading);
-    $('#app').className = reading ? 'reader' : kind === 'h' ? 'wide' : '';
+    document.body.classList.toggle('reading', kind === 'h');
+    $('#app').className = kind === 'h' ? 'reader' : '';
     $('#app').replaceChildren(...kids.filter(Boolean));
-    scrollTo(0, keep === true ? y : 0);
+    scrollTo(0, keep === true ? y : typeof keep === 'number' ? keep : 0);
   } catch (e) {
+    document.body.classList.remove('reading'); $('#app').className = '';
     $('#app').replaceChildren(h('div', { class: 'empty' }, 'Your homework couldn’t be loaded. Storage may be blocked, for example in a private window. Open the app in a normal window and try again.'));
     console.error(e);
   }
 }
 addEventListener('hashchange', e => {
-  cameFrom = new URL(e.oldURL).hash;
-  if (dlg.open) dlg.close(); filter = location.hash.startsWith('#/h/') ? filter : 'all'; render(); });
+  const from = new URL(e.oldURL).hash || '#/', to = location.hash || '#/', depth = x => x.startsWith('#/h/') ? 2 : x.startsWith('#/c/') ? 1 : 0;
+  cameFrom = from; scrolls.set(from, scrollY);
+  if (dlg.open) dlg.close();
+  const back = depth(to) < depth(from);
+  if (!back && depth(to) < 2) filter = 'all';
+  render(back ? scrolls.get(to) || 0 : 0);
+});
 addEventListener('pagehide', () => cleanup.length && document.activeElement?.blur?.());
 render();
+// Get the PDF reader ready in the background so the first homework opens quickly.
+setTimeout(() => import('./reader/document.js').catch(() => {}), 600);
 
 /* ---------- Updates ---------- */
 async function updates() {

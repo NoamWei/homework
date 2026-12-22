@@ -66,17 +66,3 @@ export async function openFiles(files, load) {
     destroy: () => { pictures.clear(); for (const p of pdfs) p.destroy(); }
   };
 }
-
-// First page as a small picture, for the file list.
-export async function preview(f, buf) {
-  let page, pages = 1, pdf;
-  if (isImage(f)) page = new ImagePage(await openImage(buf, f.type));
-  else { pdf = await makePDF(buf, f.name); pages = pdf.doc.numPages; page = await pdf.doc.getPage(1); }
-  try {
-    const viewport = page.getViewport({ scale: 240 / page.getViewport({ scale: 1 }).width });
-    const canvas = document.createElement('canvas');
-    canvas.width = viewport.width; canvas.height = Math.min(viewport.height, 480);
-    await page.render({ canvas, viewport }).promise;
-    return { pages, blob: await new Promise(r => canvas.toBlob(r, 'image/jpeg', .85)) };
-  } finally { pdf?.destroy(); }
-}
