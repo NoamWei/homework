@@ -238,10 +238,39 @@ function pane(hwId, slot, files) {
   return h('section', { class: 'pane', 'data-slot': slot, 'aria-label': SLOTS[slot] },
     h('h2', {}, SLOTS[slot]),
     h('div', { class: 'row' },
-      h('button', { class: 'btn' + (files.length ? '' : ' main'), onclick: () => pick.click() }, 'Add PDF or photos'),
+      h('button', { class: 'btn' + (files.length ? '' : ' main'), onclick: () => pasteDlg(hwId, slot) }, 'Paste'),
+      h('button', { class: 'btn', onclick: () => pick.click() }, 'Add files'),
       touch && h('button', { class: 'btn', onclick: () => cam.click() }, 'Take photo'), pick, cam),
     files.map(fileView));
 }
+/* Pasting. Safari only hands over PDFs through a real paste event (navigator.clipboard.read() gives
+   text and PNG only), so the Paste button asks the browser to paste into a box and listens for it. */
+let pasteInto = null;
+function pasteDlg(hwId, slot) {
+  const box = h('div', { class: 'pastebox', contenteditable: 'true', inputmode: 'none', role: 'textbox', 'aria-label': 'Paste here', 'data-hint': touch ? 'Press and hold here, then tap Paste' : 'Press Ctrl+V or ⌘V', onbeforeinput: e => e.preventDefault() });
+  openDlg(h('h2', {}, `Paste into ${SLOTS[slot]}`), h('p', { class: 'soft', style: 'margin-top:8px' }, 'Copy a PDF or photo in another app first.'), box,
+    h('div', { class: 'end' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Cancel')));
+  pasteInto = { hwId, slot };
+  box.focus();
+  // On iPhone this shows the system "Paste" bubble right away. Elsewhere it does nothing and the box stays open.
+  try { document.execCommand('paste'); } catch {}
+}
+dlg.addEventListener('close', () => { pasteInto = null; });
+document.addEventListener('paste', safe(async e => {
+  const [, kind, id] = location.hash.slice(1).split('/');
+  if (kind !== 'h' || (dlg.open && !pasteInto)) return;
+  const d = e.clipboardData;
+  let list = [...(d?.files || [])];
+  if (!list.length) list = [...(d?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+  if (!list.length) {
+    if (pasteInto) { e.preventDefault(); toast('No PDF or photo was found in what you copied. Copy the file itself, or use Add files.'); }
+    return; // ordinary text pasted into the notes
+  }
+  e.preventDefault();
+  const at = pasteInto || { hwId: id, slot: document.querySelector('.pane:hover')?.dataset.slot || tab };
+  if (dlg.open) dlg.close();
+  await addFiles(at.hwId, at.slot, list);
+}));
 async function addFiles(hwId, slot, list) {
   const ok = list.filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
   if (!ok.length) return toast('Choose a PDF or an image.');

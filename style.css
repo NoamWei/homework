@@ -129,3 +129,9 @@ dialog .end .danger { margin-inline-end: auto; }
 #toast.on { opacity: 1; }
 footer { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.pastebox {
+  margin-top: 14px; min-height: 120px; padding: 16px; display: grid; place-items: center; text-align: center;
+  border: 2px dashed var(--accent); border-radius: 8px; background: var(--card); caret-color: transparent;
+  -webkit-user-select: text; user-select: text;
+}
+.pastebox::before { content: attr(data-hint); color: var(--soft); }
