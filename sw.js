@@ -1,6 +1,6 @@
 // Keeps a copy of the app so it opens offline. Homework files are not stored here.
 // After changing any app file, run `node tools/build.mjs` so installed copies are offered the update.
-const VERSION = 'homework-5b37d8a6';
+const VERSION = 'homework-0debbe1e';
 const FILES = ['./', 'app.js', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'style.css', 'vendor/fonts/FoxitDingbats.pfb', 'vendor/fonts/FoxitFixed.pfb', 'vendor/fonts/FoxitFixedBold.pfb', 'vendor/fonts/FoxitFixedBoldItalic.pfb', 'vendor/fonts/FoxitFixedItalic.pfb', 'vendor/fonts/FoxitSerif.pfb', 'vendor/fonts/FoxitSerifBold.pfb', 'vendor/fonts/FoxitSerifBoldItalic.pfb', 'vendor/fonts/FoxitSerifItalic.pfb', 'vendor/fonts/FoxitSymbol.pfb', 'vendor/fonts/LiberationSans-Bold.ttf', 'vendor/fonts/LiberationSans-BoldItalic.ttf', 'vendor/fonts/LiberationSans-Italic.ttf', 'vendor/fonts/LiberationSans-Regular.ttf', 'vendor/pdf.js', 'vendor/pdf.worker.js', 'zip.js'];
 // The first two versions had no Update button, so copies of those move over by themselves.
 const OLD = ['homework-60dc6640', 'homework-d6e84b0b'];
