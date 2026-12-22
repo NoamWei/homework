@@ -243,12 +243,31 @@ function pane(hwId, slot, files) {
       touch && h('button', { class: 'btn', onclick: () => cam.click() }, 'Take photo'), pick, cam),
     files.map(fileView));
 }
-/* Pasting. Safari only hands over PDFs through a real paste event (navigator.clipboard.read() gives
-   text and PNG only), so the Paste button asks the browser to paste into a box and listens for it. */
+/* Pasting. The Paste button asks the browser to paste into a box and listens for the paste event.
+   iPhone and iPad give web pages copied images but never copied PDFs. As a way round that, a small Apple
+   shortcut can put a file on the clipboard as Base64 text, which we turn back into the file here. */
+function fileFromText(text, name) {
+  const t = (text || '').replace(/\s+/g, '');
+  if (t.length < 100 || !/^[A-Za-z0-9+/]+={0,2}$/.test(t)) return null;
+  const kind = [['JVBER', 'application/pdf', 'pdf'], ['/9j/', 'image/jpeg', 'jpg'], ['iVBORw0KGgo', 'image/png', 'png'], [/^.{5,6}(Z0eXB|mdHlw|ZnR5cG)/, 'image/heic', 'heic']]
+    .find(([m]) => typeof m === 'string' ? t.startsWith(m) : m.test(t));
+  if (!kind) return null;
+  try { return new File([Uint8Array.from(atob(t), c => c.charCodeAt(0))], `${name}.${kind[2]}`, { type: kind[1] }); } catch { return null; }
+}
+function noFileDlg() {
+  const { hwId, slot } = pasteInto;
+  const pick = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, hidden: true, onchange: safe(async e => { const l = [...e.target.files]; dlg.close(); if (l.length) await addFiles(hwId, slot, l); }) });
+  openDlg(h('h2', {}, 'No file came through'),
+    touch ? h('div', { class: 'help' },
+      h('p', {}, 'iPhone lets web apps paste copied photos, but not copied PDFs. You can add the file instead, or set up a shortcut once:'),
+      h('ol', {}, ['In the Shortcuts app, make a new shortcut and add “Base64 Encode”, then “Copy to Clipboard”.', 'In its details, turn on “Show in Share Sheet”.', 'In WhatsApp or Files, share the PDF to that shortcut. Then come back here and tap Paste.'].map(t => h('li', {}, t))))
+      : h('p', { style: 'margin-top:8px' }, 'Copy the PDF or photo itself, not a link to it, or add it from your files.'),
+    h('div', { class: 'end' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Close'), h('button', { class: 'btn main', onclick: () => pick.click() }, 'Add files'), pick));
+}
 let pasteInto = null;
 function pasteDlg(hwId, slot) {
   const box = h('div', { class: 'pastebox', contenteditable: 'true', inputmode: 'none', role: 'textbox', 'aria-label': 'Paste here', 'data-hint': touch ? 'Press and hold here, then tap Paste' : 'Press Ctrl+V or ⌘V', onbeforeinput: e => e.preventDefault() });
-  openDlg(h('h2', {}, `Paste into ${SLOTS[slot]}`), h('p', { class: 'soft', style: 'margin-top:8px' }, 'Copy a PDF or photo in another app first.'), box,
+  openDlg(h('h2', {}, `Paste into ${SLOTS[slot]}`), h('p', { class: 'soft', style: 'margin-top:8px' }, touch ? 'Copy a photo first, or share a PDF to your shortcut.' : 'Copy a PDF or photo first.'), box,
     h('div', { class: 'end' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Cancel')));
   pasteInto = { hwId, slot };
   box.focus();
@@ -258,18 +277,29 @@ function pasteDlg(hwId, slot) {
 dlg.addEventListener('close', () => { pasteInto = null; });
 document.addEventListener('paste', safe(async e => {
   const [, kind, id] = location.hash.slice(1).split('/');
+  if (!dlg.open) pasteInto = null; // the close event can arrive late
   if (kind !== 'h' || (dlg.open && !pasteInto)) return;
   const d = e.clipboardData;
   let list = [...(d?.files || [])];
   if (!list.length) list = [...(d?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+  const at = pasteInto || { hwId: id, slot: document.querySelector('.pane:hover')?.dataset.slot || tab };
+  if (!list.length) list = [fileFromText(d?.getData('text/plain'), SLOTS[at.slot])].filter(Boolean);
   if (!list.length) {
-    if (pasteInto) { e.preventDefault(); toast('No PDF or photo was found in what you copied. Copy the file itself, or use Add files.'); }
+    if (pasteInto) { e.preventDefault(); noFileDlg(); }
     return; // ordinary text pasted into the notes
   }
   e.preventDefault();
-  const at = pasteInto || { hwId: id, slot: document.querySelector('.pane:hover')?.dataset.slot || tab };
   if (dlg.open) dlg.close();
   await addFiles(at.hwId, at.slot, list);
+}));
+// Dropping works on computers, and on iPhone when a file is dragged over from another app.
+addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', safe(async e => {
+  const list = [...(e.dataTransfer?.files || [])];
+  if (!list.length) return;
+  e.preventDefault();
+  const [, kind, id] = location.hash.slice(1).split('/');
+  if (kind === 'h' && !dlg.open) await addFiles(id, e.target.closest?.('.pane')?.dataset.slot || tab, list);
 }));
 async function addFiles(hwId, slot, list) {
   const ok = list.filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name));

@@ -140,3 +140,6 @@ footer { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px;
   padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--card); border-bottom: 1px solid var(--line); font-weight: 600;
 }
 #update + main { padding-top: 16px; }
+.help { margin-top: 8px; }
+.help ol { margin: 12px 0 0; padding-inline-start: 22px; }
+.help li + li { margin-top: 8px; }
