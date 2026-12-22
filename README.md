@@ -20,4 +20,4 @@ Everything is stored on the device you use. Clearing the browser's site data del
 
 After changing any app file, run `node tools/build.mjs` and commit `sw.js` with the change. Installed copies then offer an Update button.
 
-Uses [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0), in `vendor/`.
+Uses [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0), in `vendor/`, shown by Folio's PDF view (`reader/pdf-view.js`).

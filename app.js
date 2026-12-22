@@ -246,7 +246,7 @@ function pane(hwId, slot, files) {
 document.addEventListener('paste', safe(async e => {
   const [, kind, id] = location.hash.slice(1).split('/');
   const list = [...(e.clipboardData?.files || [])];
-  if (kind !== 'h' || dlg.open || !list.length) return; // leave ordinary text for the notes
+  if (kind !== 'h' || dlg.open || !list.length || $('.reader')) return; // leave ordinary text for the notes
   e.preventDefault();
   await addFiles(id, document.querySelector('.pane:hover')?.dataset.slot || tab, list);
 }));
@@ -257,7 +257,7 @@ addEventListener('drop', safe(async e => {
   if (!list.length) return;
   e.preventDefault();
   const [, kind, id] = location.hash.slice(1).split('/');
-  if (kind === 'h' && !dlg.open) await addFiles(id, e.target.closest?.('.pane')?.dataset.slot || tab, list);
+  if (kind === 'h' && !dlg.open && !$('.reader')) await addFiles(id, e.target.closest?.('.pane')?.dataset.slot || tab, list);
 }));
 async function addFiles(hwId, slot, list) {
   const ok = list.filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
@@ -274,50 +274,120 @@ async function addFiles(hwId, slot, list) {
   if (ok.length < list.length) toast('Some files were skipped. Only PDFs and images can be added.');
   await render(true);
 }
+const previews = new Map(); // file id -> { url, pages }, kept until the app closes
 function fileView(f) {
-  const body = h('div');
+  const pic = h('span', { class: 'thumb' }), meta = h('small', { class: 'soft' }, f.type.startsWith('image/') ? 'Photo' : 'PDF');
   const box = h('div', { class: 'file' },
-    h('div', { class: 'head' }, h('span', { dir: 'auto', title: f.name }, f.name),
-      h('button', { class: 'btn plain', 'aria-label': 'Save a copy of ' + f.name, onclick: safe(async () => { const b = await get('blobs', f.id); await deliver(new Blob([b.buf], { type: f.type }), f.name); }) }, touch ? 'Share' : 'Download'),
-      h('button', { class: 'btn plain danger', 'aria-label': 'Remove ' + f.name, onclick: () => confirmDlg('Remove file?', `“${f.name}” will be deleted from this homework.`, 'Remove file', async () => { await write([], [['files', f.id], ['blobs', f.id]]); await render(true); }) }, 'Remove')), body);
-  // Load the contents only when the file is about to be seen.
-  whenSeen(box, async () => {
+    h('button', { class: 'open', onclick: () => go(`/h/${f.hwId}/read/${f.slot}/${f.id}`) }, pic, h('span', { class: 'what' }, h('b', { dir: 'auto' }, f.name), meta)),
+    h('div', { class: 'acts' },
+      h('button', { class: 'btn plain', 'aria-label': (touch ? 'Share ' : 'Download ') + f.name, onclick: safe(() => shareFile(f)) }, touch ? 'Share' : 'Download'),
+      h('button', { class: 'btn plain danger', 'aria-label': 'Remove ' + f.name, onclick: () => confirmDlg('Remove file?', `“${f.name}” will be deleted from this homework.`, 'Remove file', async () => { await write([], [['files', f.id], ['blobs', f.id]]); await render(true); }) }, 'Remove')));
+  const show = p => {
+    pic.replaceChildren(h('img', { src: p.url, alt: '' }));
+    if (!f.type.startsWith('image/')) meta.textContent = `PDF, ${p.pages} ${p.pages === 1 ? 'page' : 'pages'}`;
+  };
+  if (previews.has(f.id)) show(previews.get(f.id));
+  else whenSeen(box, async () => {
     try {
-      const { buf } = await get('blobs', f.id);
-      if (f.type.startsWith('image/')) {
-        const url = URL.createObjectURL(new Blob([buf], { type: f.type }));
-        cleanup.push(() => URL.revokeObjectURL(url));
-        body.replaceChildren(h('img', { src: url, alt: f.name, onerror: () => body.replaceChildren(h('p', { class: 'soft small' }, 'This browser can’t show this image type. Use the button above to open it elsewhere.')) }));
-      } else await showPdf(buf, body);
-    } catch (e) { console.error(e); body.replaceChildren(h('p', { class: 'soft small' }, 'This file couldn’t be shown here. Use the button above to open it elsewhere.')); }
+      const { preview } = await import('./reader/document.js');
+      const { blob, pages } = await preview(f, (await get('blobs', f.id)).buf);
+      previews.set(f.id, { url: URL.createObjectURL(blob), pages });
+      show(previews.get(f.id));
+    } catch (e) { console.warn(e); }
   });
   return box;
 }
+const shareFile = async f => deliver(new Blob([(await get('blobs', f.id)).buf], { type: f.type }), f.name);
 function whenSeen(el, fn) {
   const o = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { o.disconnect(); fn(); } }, { rootMargin: '400px' });
   o.observe(el); cleanup.push(() => o.disconnect());
 }
-let pdfjs;
-async function showPdf(buf, body) {
-  pdfjs ||= import('./vendor/pdf.js').then(m => { m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.js', document.baseURI).href; return m; });
-  const lib = await pdfjs;
-  const doc = await lib.getDocument({ data: new Uint8Array(buf), standardFontDataUrl: new URL('vendor/fonts/', document.baseURI).href, isEvalSupported: false }).promise;
-  cleanup.push(() => doc.destroy());
-  const first = (await doc.getPage(1)).getViewport({ scale: 1 });
-  for (let n = 1; n <= doc.numPages; n++) {
-    const slot = h('div', { class: 'page', style: `aspect-ratio:${first.width}/${first.height}` });
-    body.append(slot);
-    whenSeen(slot, async () => {
-      try {
-        const page = await doc.getPage(n), v1 = page.getViewport({ scale: 1 });
-        // Render sharper than the screen so pinch-zoom stays readable.
-        const v = page.getViewport({ scale: Math.min(2400, Math.max(slot.clientWidth, 300) * Math.max(devicePixelRatio, 2) * 1.25) / v1.width });
-        const cv = h('canvas', { width: Math.floor(v.width), height: Math.floor(v.height), role: 'img', 'aria-label': `Page ${n} of ${doc.numPages}` });
-        await page.render({ canvasContext: cv.getContext('2d'), viewport: v }).promise;
-        slot.style.aspectRatio = 'auto'; slot.replaceChildren(cv);
-      } catch (e) { if (slot.isConnected) console.error(e); }
+
+/* ---------- Reader: full screen, and both sides at once on a wide screen ---------- */
+const places = new Map(); // where each side was left, while the app is open
+async function reader(id, slot, fileId) {
+  const w = await get('hws', id);
+  if (!w || !SLOTS[slot]) { go('/'); return []; }
+  const files = (await all('files')).filter(f => f.hwId === id).sort((a, b) => a.order - b.order);
+  const sides = Object.keys(SLOTS).filter(s => files.some(f => f.slot === s));
+  if (!sides.includes(slot)) { go('/h/' + id); return []; }
+  tab = slot; tabFor = id;
+  const wide = matchMedia('(min-width: 900px)').matches && sides.length > 1;
+  const stages = h('div', { class: 'stages' });
+  const opened = {};
+  const start = s => opened[s] ||= (() => {
+    const el = stage(id, s, files.filter(f => f.slot === s), s === slot ? fileId : null);
+    stages.append(el); return el;
+  })();
+  const showSide = s => {
+    tab = s; start(s);
+    for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
+  };
+  const pick = Object.fromEntries(sides.map(s => [s, SLOTS[s]]));
+  const sw = !wide && sides.length > 1 && seg(pick, slot, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); showSide(s); });
+  const bar = h('header', { class: 'bar' },
+    h('button', { class: 'btn plain', onclick: () => cameFrom === '#/h/' + id ? history.back() : go('/h/' + id) }, '‹ Back'),
+    sw || h('b', {}, `Homework ${w.k}` + (wide ? '' : ': ' + SLOTS[slot])),
+    h('button', { class: 'btn plain', onclick: safe(() => { const f = opened[tab]?.current; if (f) return shareFile(f); }) }, touch ? 'Share' : 'Download'));
+  // Pages can only be laid out once the reader is on screen.
+  queueMicrotask(() => setTimeout(() => { if (wide) { sides.forEach(start); tab = slot; } else showSide(slot); }));
+  return [bar, stages];
+}
+function stage(hwId, slot, files, fileId) {
+  const count = h('span', { class: 'count' }), key = hwId + slot;
+  const el = h('section', { class: 'stage', 'aria-label': SLOTS[slot] }, h('p', { class: 'wait' }, 'Opening…'), count);
+  el.current = files.find(f => f.id === fileId) || files[0];
+  el.addEventListener('pointerdown', () => { tab = slot; });
+  let book, view, closed = false;
+  cleanup.push(() => { closed = true; view?.close(); view?.remove(); book?.destroy(); });
+  (async () => {
+    const [{ openFiles }, { settings }] = await Promise.all([import('./reader/document.js'), import('./reader/settings.js')]);
+    book = await openFiles(files, async f => (await get('blobs', f.id)).buf);
+    if (closed) return book.destroy();
+    if (book.failed.length) toast(`${book.failed[0].file.name}: ${book.failed[0].error.message}`);
+    if (!book.doc.numPages) { el.querySelector('.wait').textContent = 'This can’t be shown here. Use the button at the top to open it in another app.'; return; }
+    settings.pdfCrop = innerWidth < 700 && slot === 'task' && book.typed;
+    view = document.createElement('folio-pdf');
+    view.tabIndex = 0;
+    el.prepend(view);
+    await view.open(book, null);
+    if (closed) return;
+    const first = book.starts.get(fileId), next = [...book.starts.values()].find(p => p > first) ?? Infinity;
+    const last = places.get(key);
+    const at = last && (first == null || last.page >= first && last.page < next) ? last.at : first ? `pdf:${first}:0:0:1` : null;
+    view.addEventListener('relocate', ({ detail: d }) => {
+      places.set(key, { at: d.cfi, page: d.page });
+      count.textContent = `${d.page + 1} of ${book.doc.numPages}`;
+      const on = [...book.starts].filter(([, p]) => p <= d.page).pop();
+      el.current = files.find(f => f.id === on?.[0]) || el.current;
     });
-  }
+    tapping(view);
+    await view.init({ lastLocation: at });
+    el.querySelector('.wait').remove();
+    if (!touch) el.append(h('div', { class: 'zoom' }, [['−', 'Zoom out', 1 / 1.4], ['+', 'Zoom in', 1.4]].map(([t, n, k]) =>
+      h('button', { class: 'btn', 'aria-label': n, onclick: () => { const b = view.getBoundingClientRect(); view.zoomTo(view.zoom * k, b.left + b.width / 2, b.top + b.height / 2); } }, t))));
+  })().catch(e => { console.error(e); if (!closed) { const p = el.querySelector('.wait'); if (p) p.textContent = 'This file couldn’t be opened. ' + (e.message || ''); } });
+  return el;
+}
+// Double tap zooms, a single tap follows a link. Read from touches because iOS doesn't always send clicks here.
+function tapping(view) {
+  let from, last = null, lastTouch = -1e4;
+  const tap = (x, y, t) => {
+    if (last && t - last.t < 320 && Math.hypot(x - last.x, y - last.y) < 30) { last = null; return view.toggleZoom(x, y); }
+    last = { x, y, t };
+    const l = view.linkAt(x, y);
+    if (l?.dest) view.goTo(l);
+    else if (/^https?:/i.test(l?.url ?? '')) window.open(l.url, '_blank', 'noopener');
+  };
+  view.addEventListener('touchstart', e => { const t = e.changedTouches[0]; from = e.touches.length > 1 ? null : { x: t.clientX, y: t.clientY, t: e.timeStamp }; }, { passive: true });
+  view.addEventListener('touchend', e => {
+    lastTouch = e.timeStamp;
+    const t = e.changedTouches[0], f = from; from = null;
+    if (!f || e.timeStamp - f.t > 350 || Math.hypot(t.clientX - f.x, t.clientY - f.y) > 10 || getSelection()?.type === 'Range') return;
+    if (e.cancelable) e.preventDefault();
+    tap(t.clientX, t.clientY, e.timeStamp);
+  }, { passive: false });
+  view.addEventListener('click', e => { if (e.timeStamp - lastTouch > 800 && getSelection()?.type !== 'Range') tap(e.clientX, e.clientY, e.timeStamp); });
 }
 async function deliver(blob, name) {
   const file = new File([blob], name, { type: blob.type });
@@ -369,16 +439,21 @@ async function restore(file) {
 }
 
 /* ---------- Routing ---------- */
-let cleanup = [], turn = 0;
+let cleanup = [], turn = 0, hwScroll = 0, cameFrom = null;
 async function render(keep = false) {
-  const me = ++turn, y = scrollY;
+  const me = ++turn;
+  let y = scrollY;
   const old = cleanup; cleanup = [];
   await Promise.all(old.map(f => f()));
-  const [, kind, id] = location.hash.slice(1).split('/');
+  const [, kind, id, read, slot, fileId] = location.hash.slice(1).split('/');
+  const reading = kind === 'h' && read === 'read';
+  if (reading && !document.body.classList.contains('reading')) hwScroll = y;
+  else if (!reading && kind === 'h' && document.body.classList.contains('reading')) { y = hwScroll; keep = true; }
   try {
-    const kids = await (kind === 'c' ? course(id) : kind === 'h' ? homework(id) : home());
+    const kids = await (reading ? reader(id, slot, fileId) : kind === 'c' ? course(id) : kind === 'h' ? homework(id) : home());
     if (me !== turn) return;
-    $('#app').className = kind === 'h' ? 'wide' : '';
+    document.body.classList.toggle('reading', reading);
+    $('#app').className = reading ? 'reader' : kind === 'h' ? 'wide' : '';
     $('#app').replaceChildren(...kids.filter(Boolean));
     scrollTo(0, keep === true ? y : 0);
   } catch (e) {
@@ -386,7 +461,9 @@ async function render(keep = false) {
     console.error(e);
   }
 }
-addEventListener('hashchange', () => { if (dlg.open) dlg.close(); filter = location.hash.startsWith('#/h/') ? filter : 'all'; render(); });
+addEventListener('hashchange', e => {
+  cameFrom = new URL(e.oldURL).hash;
+  if (dlg.open) dlg.close(); filter = location.hash.startsWith('#/h/') ? filter : 'all'; render(); });
 addEventListener('pagehide', () => cleanup.length && document.activeElement?.blur?.());
 render();
 
