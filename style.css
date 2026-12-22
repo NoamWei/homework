@@ -135,3 +135,8 @@ footer { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px;
   -webkit-user-select: text; user-select: text;
 }
 .pastebox::before { content: attr(data-hint); color: var(--soft); }
+#update {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--card); border-bottom: 1px solid var(--line); font-weight: 600;
+}
+#update + main { padding-top: 16px; }

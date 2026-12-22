@@ -18,6 +18,6 @@ Install first and add homework afterwards. On iPhone the installed app keeps its
 
 Everything is stored on the device you use. Clearing the browser's site data deletes it, so use "Save backup" regularly. The backup is a normal ZIP, sorted into course and homework folders. "Restore backup" loads it on another device.
 
-To change the app, edit the files and change `VERSION` in `sw.js`.
+After changing any app file, run `node tools/build.mjs` and commit `sw.js` with the change. Installed copies then offer an Update button.
 
 Uses [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0), in `vendor/`.

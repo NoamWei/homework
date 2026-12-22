@@ -401,4 +401,29 @@ async function render(keep = false) {
 addEventListener('hashchange', () => { if (dlg.open) dlg.close(); filter = location.hash.startsWith('#/h/') ? filter : 'all'; render(); });
 addEventListener('pagehide', () => cleanup.length && document.activeElement?.blur?.());
 render();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(console.error);
+
+/* ---------- Updates ---------- */
+async function updates() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  const sw = navigator.serviceWorker;
+  let updating = false;
+  sw.addEventListener('controllerchange', () => { if (updating) location.reload(); });
+  // Leftovers of the first versions would make sw.js skip the Update button.
+  for (const k of ['homework-60dc6640', 'homework-d6e84b0b']) await caches.delete(k);
+  const reg = await sw.register('sw.js', { updateViaCache: 'none' });
+  const offer = () => {
+    if (!reg.waiting || !sw.controller || $('#update')) return;
+    document.body.prepend(h('div', { id: 'update', role: 'status' }, h('span', {}, 'A new version is ready'),
+      h('button', { class: 'btn main', onclick: safe(async () => {
+        await Promise.all(cleanup.map(f => f())); // save notes still being typed
+        updating = true;
+        reg.waiting ? reg.waiting.postMessage('update') : location.reload();
+      }) }, 'Update')));
+  };
+  const watch = w => w?.addEventListener('statechange', offer);
+  offer(); watch(reg.installing);
+  reg.addEventListener('updatefound', () => watch(reg.installing));
+  // An installed app is often resumed rather than reopened, so check then too.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+}
+updates().catch(console.error);
