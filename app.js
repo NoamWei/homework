@@ -221,7 +221,7 @@ async function homework(id) {
     for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(w, k, of(k)));
     for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
   };
-  const sw = seg(SLOTS, tab, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); show(s); });
+  const sw = seg({ ...SLOTS, task: `${SLOTS.task} ${w.k}` }, tab, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); show(s); });
   const done = h('button', { class: 'icon check', 'aria-label': 'Done', 'aria-pressed': String(w.status === 'done'), onclick: safe(async () => {
     await save({ status: w.status !== 'done' ? 'done' : of('sol').length ? 'doing' : 'todo' });
     done.setAttribute('aria-pressed', String(w.status === 'done'));
@@ -348,7 +348,7 @@ function stage(w, slot, files) {
     if (closed) return;
     view.addEventListener('relocate', ({ detail: d }) => {
       places.set(key, d.cfi);
-      count.textContent = `Homework ${w.k} · ${d.page + 1} of ${book.doc.numPages}`;
+      count.textContent = `${d.page + 1} of ${book.doc.numPages}`;
       const on = [...book.starts].filter(([, p]) => p <= d.page).pop();
       el.current = files.find(f => f.id === on?.[0]) || el.current;
     });
