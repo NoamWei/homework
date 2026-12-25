@@ -218,7 +218,7 @@ async function homework(id) {
   const stages = h('div', { class: 'stages' }), opened = {};
   const show = s => {
     tab = s;
-    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(w, k, of(k)));
+    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(c, w, k, of(k), of('sol').length > 0));
     for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
   };
   const sw = seg({ ...SLOTS, task: `${SLOTS.task} ${w.k}` }, tab, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); show(s); });
@@ -245,10 +245,11 @@ function moreDlg(c, w, save, file) {
   const again = h('button', { class: 'line', 'aria-pressed': String(!!w.review), onclick: safe(async () => { await save({ review: !w.review }); again.setAttribute('aria-pressed', String(w.review)); }) }, 'Go over again');
   const line = (text, fn, cls = '') => h('button', { class: 'line ' + cls, onclick: safe(async () => { await flush(); await fn(); }) }, text);
   const pick = picker(l => { dlg.close(); return addFiles(w.id, file.slot, l); });
+  const share = file && shareable(c, w, file);
   const side = file && (file.slot === 'sol' ? 'solution' : 'exercise');
   openDlg(h('div', { class: 'top', style: 'margin-bottom:8px' }, h('h2', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`), h('button', { class: 'icon', 'aria-label': 'Close', style: 'margin:-8px -8px 0 0', onclick: () => dlg.close() }, '✕')),
     h('div', { class: 'lines' }, again,
-      file && line(touch ? `Share ${side}` : `Download ${side}`, () => shareFile(file)),
+      file && line(touch ? `Share ${side}` : `Download ${side}`, share),
       file && line(`Add pages to ${side}`, () => pick.click()),
       file && line(`Remove ${side}`, () => confirmDlg(`Remove ${side}?`, `“${file.name}” will be deleted from this homework.`, 'Remove', async () => { await write([], [['files', file.id], ['blobs', file.id]]); await render(); }), 'danger'),
       line('Number, topic or delete', () => hwDlg(c, w))),
@@ -316,8 +317,16 @@ async function addFiles(hwId, slot, list) {
   navigator.storage?.persist?.().catch(() => {});
   await render();
 }
-const shareFile = async f => deliver(new Blob([(await get('blobs', f.id)).buf], { type: f.type }), f.name);
-function stage(w, slot, files) {
+// Read the file before it's asked for: iPhone only opens the share sheet right after a tap.
+// The name says what it is once it lands on another device, e.g. "Algebra - Exercise 5.pdf".
+function shareable(c, w, f) {
+  const ext = f.name.match(/\.[a-z0-9]{2,5}$/i)?.[0] || (f.type === 'application/pdf' ? '.pdf' : '.jpg');
+  const ready = get('blobs', f.id).then(b => new Blob([b.buf], { type: f.type }));
+  ready.catch(() => {}); // reported when the button is tapped
+  return async () => deliver(await ready, `${clean(c.name)} - ${SLOTS[f.slot]} ${w.k}${ext}`);
+}
+const SHARE_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
+function stage(c, w, slot, files, solved) {
   const count = h('span', { class: 'count' }), key = w.id + slot;
   const el = h('section', { class: 'stage', 'data-slot': slot, 'aria-label': SLOTS[slot] });
   if (!files.length) {
@@ -331,6 +340,14 @@ function stage(w, slot, files) {
   }
   el.append(h('p', { class: 'wait' }, 'Opening…'), count);
   el.current = files[0];
+  // One tap to send the exercise to the iPad. Once there's a solution it moves out of the way (still in the menu).
+  if (touch && slot === 'task' && !solved) {
+    const ready = new Map(), prepare = f => ready.get(f.id) || ready.set(f.id, shareable(c, w, f)).get(f.id);
+    prepare(files[0]);
+    const btn = h('button', { class: 'btn main send', 'aria-label': 'Share exercise', onclick: safe(() => prepare(el.current)()) });
+    btn.innerHTML = SHARE_ICON;
+    el.append(btn);
+  }
   el.addEventListener('pointerdown', () => { tab = slot; });
   let book, view, closed = false;
   cleanup.push(() => { closed = true; view?.close(); view?.remove(); book?.destroy(); });
