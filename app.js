@@ -58,6 +58,10 @@ const safe = fn => async (...a) => { try { await fn(...a); } catch (e) { fail(e)
 const go = p => { location.hash = p; };
 const COLORS = [['Blue', '#2f5fd0'], ['Teal', '#0f766e'], ['Green', '#3f7a2a'], ['Orange', '#b4540a'], ['Red', '#b93434'], ['Pink', '#ad3a78'], ['Purple', '#7446b8'], ['Gray', '#5a6678']];
 const STATUS = { todo: 'To do', doing: 'In progress', done: 'Done' };
+// w.qn: how many questions the sheet has. w.qs: the ones already solved.
+const solved = w => w.status === 'done' ? Array.from({ length: w.qn || 0 }, (_, i) => i + 1) : (w.qs || []).filter(q => q <= (w.qn || 0));
+const portion = w => w.status === 'doing' && solved(w).length ? `${Math.round(solved(w).length / w.qn * 100)}%` : '50%';
+const label = w => w.status === 'doing' && solved(w).length ? `${solved(w).length} of ${w.qn}` : STATUS[w.status];
 const SLOTS = { task: 'Exercise', sol: 'Solution' };
 const byK = (a, b) => a.k - b.k || a.created - b.created;
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -136,7 +140,7 @@ async function home() {
     const c = cmap.get(w.courseId);
     return h('button', { class: 'item', onclick: () => go('/h/' + w.id) },
       h('b', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`),
-      h('span', { class: 'meta soft small' }, h('span', {}, h('i', { class: 'dot', c: c.color }), h('bdi', {}, c.name)), STATUS[w.status]));
+      h('span', { class: 'meta soft small' }, h('span', {}, h('i', { class: 'dot', c: c.color }), h('bdi', {}, c.name)), label(w)));
   };
   const body = h('div');
   const draw = () => {
@@ -158,7 +162,7 @@ async function home() {
     return h('button', { class: 'item', c: c.color, onclick: () => go('/c/' + c.id) },
       h('b', { dir: 'auto' }, c.name),
       h('span', { class: 'meta soft small' }, h('bdi', {}, c.semester || ''), mine.length ? `${done} of ${mine.length} done` : 'No homework yet'),
-      mine.length > 0 && h('span', { class: 'strip', 'aria-hidden': 'true' }, mine.map(w => h('i', { class: 'sq ' + w.status }))));
+      mine.length > 0 && h('span', { class: 'strip', 'aria-hidden': 'true' }, mine.map(w => h('i', { class: 'sq ' + w.status, style: `--p:${portion(w)}` }))));
   };
   draw();
   const zipPick = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: safe(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await restore(f); }) });
@@ -186,8 +190,8 @@ async function course(id) {
   const shown = hws.filter(w => has(w, filter));
   const pick = picker(l => addHomework(c, l));
   const cells = h('div', { class: 'cells' }, shown.map(w =>
-    h('button', { class: `cell ${w.status} ${w.review ? 'review' : ''}`, c: c.color, 'aria-label': `Homework ${w.k}${w.title ? ', ' + w.title : ''}, ${STATUS[w.status]}${w.review ? ', go over again' : ''}`, onclick: () => go('/h/' + w.id) },
-      h('span', { class: 'n' }, String(w.k)), w.title && h('span', { class: 't', dir: 'auto' }, w.title), w.status === 'doing' && h('span', { class: 's' }, STATUS.doing))),
+    h('button', { class: `cell ${w.status} ${w.review ? 'review' : ''}`, style: `--p:${portion(w)}`, c: c.color, 'aria-label': `Homework ${w.k}${w.title ? ', ' + w.title : ''}, ${label(w)}${w.review ? ', go over again' : ''}`, onclick: () => go('/h/' + w.id) },
+      h('span', { class: 'n' }, String(w.k)), w.title && h('span', { class: 't', dir: 'auto' }, w.title), w.status === 'doing' && h('span', { class: 's' }, label(w)))),
     filter === 'all' && h('button', { class: 'cell add', onclick: () => pick.click() }, 'Add homework'));
   return [
     h('button', { class: 'btn plain back', onclick: () => go('/') }, '‹ All courses'),
@@ -219,16 +223,23 @@ async function homework(id) {
   const show = s => {
     tab = s;
     if (send && !wide) send.style.visibility = of(s).length ? '' : 'hidden';
-    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(c, w, k, of(k)));
+    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(c, w, k, of(k), save));
     for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
   };
   const sw = seg({ ...SLOTS, task: `${SLOTS.task} ${w.k}` }, tab, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); show(s); });
   const done = h('button', { class: 'icon check', 'aria-label': 'Done', 'aria-pressed': String(w.status === 'done'), onclick: safe(async () => {
-    await save({ status: w.status !== 'done' ? 'done' : of('sol').length ? 'doing' : 'todo' });
-    done.setAttribute('aria-pressed', String(w.status === 'done'));
+    await save({ status: w.status !== 'done' ? 'done' : of('sol').length || w.qs?.length ? 'doing' : 'todo' });
+    showDone();
     toast(w.status === 'done' ? `Homework ${w.k} is done.` : `Homework ${w.k} is open again.`);
   }) }, '✓');
-  const more = h('button', { class: 'icon', 'aria-label': 'More', onclick: () => moreDlg(c, w, save, opened[tab]?.current) }, '⋯');
+  const showDone = () => done.setAttribute('aria-pressed', String(w.status === 'done'));
+  const mark = async (qn, qs) => {
+    qs = qs.filter(q => q <= qn);
+    const any = qs.length || solved(w).length; // changing the count alone doesn't change the status
+    await save({ qn, qs, ...(any && { status: qs.length && qs.length === qn ? 'done' : qs.length || of('sol').length ? 'doing' : 'todo' }) });
+    showDone();
+  };
+  const more = h('button', { class: 'icon', 'aria-label': 'More', onclick: () => moreDlg(c, w, save, mark, opened[tab]?.current) }, '⋯');
   // Shares the side being looked at, for example to send the exercise to an iPad.
   const send = touch && h('button', { class: 'icon', 'aria-label': 'Share', onclick: safe(() => opened[tab]?.share?.()) });
   if (send) send.innerHTML = SHARE_ICON;
@@ -241,7 +252,23 @@ async function homework(id) {
   setTimeout(() => { if (stages.isConnected) show(tab); });
   return [bar, stages];
 }
-function moreDlg(c, w, save, file) {
+// One button per question; + and − correct the number of questions.
+function questions(w, mark) {
+  const count = h('span', { class: 'soft small' }), chips = h('div', { class: 'chips' });
+  const change = (qn, qs) => safe(async () => { await mark(qn, qs); draw(); })();
+  const less = h('button', { class: 'icon', 'aria-label': 'One question fewer', onclick: () => change(w.qn - 1, solved(w)) }, '−');
+  const draw = () => {
+    const n = w.qn || 0, on = solved(w);
+    count.textContent = n ? `${on.length} of ${n}` : 'Tap + for each question';
+    less.disabled = !n;
+    chips.replaceChildren(...Array.from({ length: n }, (_, i) => i + 1).map(q => h('button', { class: 'chip', 'aria-label': `Question ${q}`, 'aria-pressed': String(on.includes(q)),
+      onclick: () => { const now = solved(w); change(w.qn, now.includes(q) ? now.filter(x => x !== q) : [...now, q].sort((a, b) => a - b)); } }, String(q))));
+  };
+  draw();
+  return h('section', { class: 'qs', 'aria-label': 'Questions solved' },
+    h('div', { class: 'qhead' }, h('b', {}, 'Solved'), count, less, h('button', { class: 'icon', 'aria-label': 'One question more', onclick: () => change((w.qn || 0) + 1, solved(w)) }, '+')), chips);
+}
+function moreDlg(c, w, save, mark, file) {
   let timer;
   const notes = h('textarea', { dir: 'auto', 'aria-label': 'Notes', placeholder: 'Notes: what was hard, what to remember', value: w.notes || '', oninput: () => { clearTimeout(timer); timer = setTimeout(flush, 400); } });
   const flush = safe(async () => { clearTimeout(timer); if (notes.value !== (w.notes || '')) await save({ notes: notes.value }); });
@@ -252,6 +279,7 @@ function moreDlg(c, w, save, file) {
   const share = file && shareable(c, w, file);
   const side = file && (file.slot === 'sol' ? 'solution' : 'exercise');
   openDlg(h('div', { class: 'top', style: 'margin-bottom:8px' }, h('h2', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`), h('button', { class: 'icon', 'aria-label': 'Close', style: 'margin:-8px -8px 0 0', onclick: () => dlg.close() }, '✕')),
+    questions(w, mark),
     h('div', { class: 'lines' }, again,
       !touch && file && line(`Download ${side}`, share),
       file && line(`Add pages to ${side}`, () => pick.click()),
@@ -330,7 +358,7 @@ function shareable(c, w, f) {
   return async () => deliver(await ready, `${clean(c.name)} - ${SLOTS[f.slot]} ${w.k}${ext}`);
 }
 const SHARE_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
-function stage(c, w, slot, files) {
+function stage(c, w, slot, files, save) {
   const count = h('span', { class: 'count' }), key = w.id + slot;
   const el = h('section', { class: 'stage', 'data-slot': slot, 'aria-label': SLOTS[slot] });
   if (!files.length) {
@@ -356,6 +384,7 @@ function stage(c, w, slot, files) {
     if (closed) return book.destroy();
     if (book.failed.length) toast(`${book.failed[0].file.name}: ${book.failed[0].error.message}`);
     if (!book.doc.numPages) { el.querySelector('.wait').textContent = 'This can’t be shown here. Use ⋯ to open it in another app.'; return; }
+    if (slot === 'task' && w.qn == null) import('./reader/questions.js').then(m => m.countQuestions(book.doc)).then(n => { if (!closed && w.qn == null) return save({ qn: n }); }).catch(console.warn);
     settings.pdfCrop = innerWidth < 700 && slot === 'task' && book.typed;
     view = document.createElement('folio-pdf');
     view.tabIndex = 0;
