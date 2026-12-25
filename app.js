@@ -218,7 +218,8 @@ async function homework(id) {
   const stages = h('div', { class: 'stages' }), opened = {};
   const show = s => {
     tab = s;
-    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(c, w, k, of(k), of('sol').length > 0));
+    if (send && !wide) send.style.visibility = of(s).length ? '' : 'hidden';
+    for (const k of wide ? sides : [s]) if (!opened[k]) stages.append(opened[k] = stage(c, w, k, of(k)));
     for (const k in opened) opened[k].classList.toggle('off', !wide && k !== s);
   };
   const sw = seg({ ...SLOTS, task: `${SLOTS.task} ${w.k}` }, tab, s => { [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', String(sides[i] === s))); show(s); });
@@ -228,11 +229,14 @@ async function homework(id) {
     toast(w.status === 'done' ? `Homework ${w.k} is done.` : `Homework ${w.k} is open again.`);
   }) }, '✓');
   const more = h('button', { class: 'icon', 'aria-label': 'More', onclick: () => moreDlg(c, w, save, opened[tab]?.current) }, '⋯');
+  // Shares the side being looked at, for example to send the exercise to an iPad.
+  const send = touch && h('button', { class: 'icon', 'aria-label': 'Share', onclick: safe(() => opened[tab]?.share?.()) });
+  if (send) send.innerHTML = SHARE_ICON;
   const up = '#/c/' + c.id;
   const bar = h('header', { class: 'bar' },
     h('button', { class: 'icon', 'aria-label': 'Back', onclick: () => cameFrom === up || cameFrom === '#/' ? history.back() : go('/c/' + c.id) }, '‹'),
     wide ? h('b', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`) : sw,
-    h('div', { class: 'icons' }, done, more));
+    h('div', { class: 'icons' }, send, done, more));
   // Pages can only be laid out once the screen is in place.
   setTimeout(() => { if (stages.isConnected) show(tab); });
   return [bar, stages];
@@ -249,7 +253,7 @@ function moreDlg(c, w, save, file) {
   const side = file && (file.slot === 'sol' ? 'solution' : 'exercise');
   openDlg(h('div', { class: 'top', style: 'margin-bottom:8px' }, h('h2', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`), h('button', { class: 'icon', 'aria-label': 'Close', style: 'margin:-8px -8px 0 0', onclick: () => dlg.close() }, '✕')),
     h('div', { class: 'lines' }, again,
-      file && line(touch ? `Share ${side}` : `Download ${side}`, share),
+      !touch && file && line(`Download ${side}`, share),
       file && line(`Add pages to ${side}`, () => pick.click()),
       file && line(`Remove ${side}`, () => confirmDlg(`Remove ${side}?`, `“${file.name}” will be deleted from this homework.`, 'Remove', async () => { await write([], [['files', file.id], ['blobs', file.id]]); await render(); }), 'danger'),
       line('Number, topic or delete', () => hwDlg(c, w))),
@@ -326,7 +330,7 @@ function shareable(c, w, f) {
   return async () => deliver(await ready, `${clean(c.name)} - ${SLOTS[f.slot]} ${w.k}${ext}`);
 }
 const SHARE_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
-function stage(c, w, slot, files, solved) {
+function stage(c, w, slot, files) {
   const count = h('span', { class: 'count' }), key = w.id + slot;
   const el = h('section', { class: 'stage', 'data-slot': slot, 'aria-label': SLOTS[slot] });
   if (!files.length) {
@@ -340,14 +344,9 @@ function stage(c, w, slot, files, solved) {
   }
   el.append(h('p', { class: 'wait' }, 'Opening…'), count);
   el.current = files[0];
-  // One tap to send the exercise to the iPad. Once there's a solution it moves out of the way (still in the menu).
-  if (touch && slot === 'task' && !solved) {
-    const ready = new Map(), prepare = f => ready.get(f.id) || ready.set(f.id, shareable(c, w, f)).get(f.id);
-    prepare(files[0]);
-    const btn = h('button', { class: 'btn main send', 'aria-label': 'Share exercise', onclick: safe(() => prepare(el.current)()) });
-    btn.innerHTML = SHARE_ICON;
-    el.append(btn);
-  }
+  const ready = new Map(), prepare = f => ready.get(f.id) || ready.set(f.id, shareable(c, w, f)).get(f.id);
+  if (touch) prepare(files[0]);
+  el.share = () => prepare(el.current)();
   el.addEventListener('pointerdown', () => { tab = slot; });
   let book, view, closed = false;
   cleanup.push(() => { closed = true; view?.close(); view?.remove(); book?.destroy(); });
