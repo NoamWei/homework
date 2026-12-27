@@ -1,4 +1,4 @@
-// Shared with Folio (js/pdf.js in that repository). Only the imports differ.
+// Shared with Folio (js/pdf.js in that repository). Only the imports differ, and photos keep their own colors.
 // PDF pages for the reader: vertical scroll or page by page, pinch zoom that
 // stays sharp, trimmed margins, theme colors and tappable links.
 import * as pdfjs from '../vendor/pdfjs/pdf.min.js'
@@ -588,7 +588,7 @@ class PDFView extends HTMLElement {
         task.onContinue = go => { this.#still().then(() => wanted() ? go() : task.cancel()) }
         try { await task.promise }
         catch (e) { canvas.width = 0; throw e }
-        if (theme.bg !== '#ffffff' || theme.fg !== '#000000') tint(canvas, theme)
+        if (!page.photo && (theme.bg !== '#ffffff' || theme.fg !== '#000000')) tint(canvas, theme)
         return canvas
     }
 

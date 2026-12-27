@@ -1,4 +1,5 @@
 import { makeZip, readZip } from './zip.js';
+import { THEMES, currentTheme, setTheme, systemDark, themeId } from './reader/settings.js';
 
 /* ---------- Storage: everything lives in this browser (IndexedDB) ---------- */
 const wrap = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -252,6 +253,23 @@ async function homework(id) {
   setTimeout(() => { if (stages.isConnected) show(tab); });
   return [bar, stages];
 }
+/* Page color, shared by all homework */
+const views = new Set();
+function paintPages() {
+  const t = currentTheme(), root = document.documentElement.style;
+  root.setProperty('--page', t.bg); root.setProperty('--gap', t.dark ? '#454d57' : '#6b7480');
+  for (const v of views) v.configure();
+}
+systemDark.addEventListener('change', paintPages);
+paintPages();
+function pageColors() {
+  const row = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Page color' }, Object.entries(THEMES).map(([id, t]) =>
+    h('button', { 'aria-label': t.name, title: t.name, 'aria-pressed': String(id === themeId()), style: `background:${t.bg}`, onclick: e => {
+      setTheme(id); paintPages();
+      for (const b of row.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+    } })));
+  return row;
+}
 // One button per question; + and − correct the number of questions.
 function questions(w, mark) {
   const count = h('span', { class: 'soft small' }), chips = h('div', { class: 'chips' });
@@ -280,6 +298,7 @@ function moreDlg(c, w, save, mark, file) {
   const side = file && (file.slot === 'sol' ? 'solution' : 'exercise');
   openDlg(h('div', { class: 'top', style: 'margin-bottom:8px' }, h('h2', { dir: 'auto' }, `Homework ${w.k}${w.title ? ': ' + w.title : ''}`), h('button', { class: 'icon', 'aria-label': 'Close', style: 'margin:-8px -8px 0 0', onclick: () => dlg.close() }, '✕')),
     questions(w, mark),
+    pageColors(),
     h('div', { class: 'lines' }, again,
       !touch && file && line(`Download ${side}`, share),
       file && line(`Add pages to ${side}`, () => pick.click()),
@@ -377,7 +396,7 @@ function stage(c, w, slot, files, save) {
   el.share = () => prepare(el.current)();
   el.addEventListener('pointerdown', () => { tab = slot; });
   let book, view, closed = false;
-  cleanup.push(() => { closed = true; view?.close(); view?.remove(); book?.destroy(); });
+  cleanup.push(() => { closed = true; views.delete(view); view?.close(); view?.remove(); book?.destroy(); });
   (async () => {
     const [{ openFiles }, { settings }] = await Promise.all([import('./reader/document.js'), import('./reader/settings.js')]);
     book = await openFiles(files, async f => (await get('blobs', f.id)).buf);
@@ -399,6 +418,8 @@ function stage(c, w, slot, files, save) {
     });
     tapping(view);
     await view.init({ lastLocation: places.get(key) });
+    if (closed) return;
+    views.add(view);
     el.querySelector('.wait').remove();
     if (!touch) el.append(h('div', { class: 'zoom' }, [['−', 'Zoom out', 1 / 1.4], ['+', 'Zoom in', 1.4]].map(([t, n, k]) =>
       h('button', { class: 'btn', 'aria-label': n, onclick: () => { const b = view.getBoundingClientRect(); view.zoomTo(view.zoom * k, b.left + b.width / 2, b.top + b.height / 2); } }, t))));

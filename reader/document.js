@@ -11,6 +11,7 @@ export async function openImage(buf, type) {
   return img;
 }
 class ImagePage {
+  photo = true;
   constructor(img) { this.img = img; }
   getViewport({ scale, offsetX = 0, offsetY = 0 }) {
     // Photos have thousands of pixels, so measure them as if they were a printed page 600 units wide.
